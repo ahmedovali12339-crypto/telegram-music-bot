@@ -96,17 +96,37 @@ async def cmd_start(message: Message) -> None:
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
     text = (
-        "ℹ️ <b>Botdan foydalanish qo‘llanmasi:</b>\n\n"
-        "1️⃣ Qo‘shiq nomini yoki ijrochini yozing.\n"
-        "2️⃣ Chiqqan ro‘yxatdan kerakli musiqani tanlang.\n"
-        "3️⃣ Bot MP3 faylni yuklab, sizga yuboradi.\n\n"
-        "<b>Buyruqlar:</b>\n"
-        "/start — Asosiy menyu\n"
-        "/top — Eng ko‘p yuklangan musiqalar\n"
-        "/favorites — Sevimli musiqalaringiz\n"
-        "/stats — Bot statistikasi"
+        "🚀 <b>Botning barcha funksiyalari (sinash uchun tugmani bosing):</b>\n\n"
+        "🎵 <b>Musiqa:</b> Qo‘shiq nomini yozing yoki 🎙 ovozli xabar yuboring\n"
+        "🎨 <b>Rasm:</b> <code>/image</code> yoki <i>“oyning rasmini chizib ber”</i>\n"
+        "✍️ <b>Qo‘shiq matni:</b> <code>/lyrics mavzu</code>\n"
+        "🤖 <b>AI Suhbat:</b> <code>/ai savol</code> | 🔊 <b>Ovoz:</b> <code>/tts matn</code>\n"
+        "📱 <b>QR:</b> <code>/qr matn</code> | 💱 <b>Kurs:</b> <code>/kurs</code>\n"
+        "🌦 <b>Ob-havo:</b> <code>/weather Tashkent</code> | 🌐 <code>/translate matn</code>\n"
+        "🧠 <b>Wiki:</b> <code>/wiki Samarqand</code> | ⏱ <code>/remind 5m matn</code>\n"
+        "📸 <b>YT Muqova:</b> <code>/thumb link</code> | 🎮 <code>/game</code>"
     )
-    await message.answer(text, reply_markup=main_menu_keyboard())
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🔥 Top Musiqalar", callback_data="menu:top"),
+                InlineKeyboardButton(text="❤️ Sevimlilar", callback_data="menu:favs"),
+            ],
+            [
+                InlineKeyboardButton(text="🎨 Rasm yaratish", callback_data="menu:image"),
+                InlineKeyboardButton(text="✍️ Qo‘shiq matni", callback_data="menu:lyrics"),
+            ],
+            [
+                InlineKeyboardButton(text="💱 Valyuta kursi", callback_data="quick:kurs"),
+                InlineKeyboardButton(text="🌦 Ob-havo (Toshkent)", callback_data="quick:weather"),
+            ],
+            [
+                InlineKeyboardButton(text="🎮 O‘yin (/game)", callback_data="quick:game"),
+                InlineKeyboardButton(text="📊 Statistika", callback_data="menu:stats"),
+            ],
+        ]
+    )
+    await message.answer(text, reply_markup=kb)
 
 
 @router.message(Command("top"))
@@ -516,6 +536,19 @@ async def handle_rps(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+@router.callback_query(F.data.startswith("quick:"))
+async def handle_quick_callback(callback: CallbackQuery) -> None:
+    action = callback.data.split(":", 1)[1]
+    await callback.answer()
+    if action == "kurs":
+        await cmd_kurs(callback.message)
+    elif action == "weather":
+        info = await get_weather("Tashkent")
+        await callback.message.answer(info)
+    elif action == "game":
+        await cmd_game(callback.message)
+
+
 @router.message(F.text & ~F.text.startswith("/"))
 async def handle_search(message: Message) -> None:
     query = message.text.strip()
@@ -524,6 +557,9 @@ async def handle_search(message: Message) -> None:
         return
 
     lower_q = query.lower()
+    if any(w in lower_q for w in ("funksiya", "funksia", "nima qila", "imkoniyat")):
+        await cmd_help(message)
+        return
     if any(w in lower_q for w in ("rasm", "surat", "chiz", "chqb ber", "chizib")):
         status_msg = await message.answer("🎨 <b>Rasm yaratilmoqda, biroz kuting...</b>")
         try:
