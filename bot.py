@@ -1,0 +1,326 @@
+import asyncio
+import logging
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.filters import CommandStart, Command
+from aiogram.types import (
+    Message,
+    CallbackQuery,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
+    FSInputFile,
+)
+from aiogram.enums import ParseMode
+from aiogram.client.default import DefaultBotProperties
+
+from config import BOT_TOKEN
+from database import (
+    init_db,
+    upsert_user,
+    log_download,
+    toggle_favorite,
+    get_favorites,
+    get_top_tracks,
+    get_stats,
+)
+from music_service import search_tracks, download_track, format_duration
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+router = Router()
+
+# In-memory cache for track metadata during callbacks
+TRACK_CACHE: dict[str, tuple[str, str, int]] = {}
+
+
+def main_menu_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🔥 Top Musiqalar", callback_data="menu:top"),
+                InlineKeyboardButton(text="❤️ Sevimlilar", callback_data="menu:favs"),
+            ],
+            [
+                InlineKeyboardButton(text="📊 Statistika", callback_data="menu:stats"),
+                InlineKeyboardButton(text="ℹ️ Yordam", callback_data="menu:help"),
+            ],
+        ]
+    )
+
+
+@router.message(CommandStart())
+async def cmd_start(message: Message) -> None:
+    user = message.from_user
+    if user:
+        await upsert_user(user.id, user.username, user.full_name)
+    text = (
+        "🎵 <b>Ultra Professional Music Bot</b>ga xush kelibsiz!\n\n"
+        "Menga istalgan <b>qo‘shiq nomi</b>, <b>ijrochi</b> yoki <b>YouTube havola</b> yuboring — "
+        "men uni topib, yuqori sifatli MP3 formatida yuklab beraman.\n\n"
+        "🔍 <i>Masalan:</i> <code>Xcho - Ты и я</code> yoki <code>The Weeknd Blinding Lights</code>"
+    )
+    await message.answer(text, reply_markup=main_menu_keyboard())
+
+
+@router.message(Command("help"))
+async def cmd_help(message: Message) -> None:
+    text = (
+        "ℹ️ <b>Botdan foydalanish qo‘llanmasi:</b>\n\n"
+        "1️⃣ Qo‘shiq nomini yoki ijrochini yozing.\n"
+        "2️⃣ Chiqqan ro‘yxatdan kerakli musiqani tanlang.\n"
+        "3️⃣ Bot MP3 faylni yuklab, sizga yuboradi.\n\n"
+        "<b>Buyruqlar:</b>\n"
+        "/start — Asosiy menyu\n"
+        "/top — Eng ko‘p yuklangan musiqalar\n"
+        "/favorites — Sevimli musiqalaringiz\n"
+        "/stats — Bot statistikasi"
+    )
+    await message.answer(text, reply_markup=main_menu_keyboard())
+
+
+@router.message(Command("top"))
+async def cmd_top(message: Message) -> None:
+    await send_top_tracks(message)
+
+
+@router.message(Command("favorites"))
+async def cmd_favorites(message: Message) -> None:
+    if message.from_user:
+        await send_favorites(message, message.from_user.id)
+
+
+@router.message(Command("stats"))
+async def cmd_stats(message: Message) -> None:
+    if message.from_user:
+        await send_stats(message, message.from_user.id)
+
+
+async def send_top_tracks(target: Message | CallbackQuery) -> None:
+    tracks = await get_top_tracks(10)
+    if not tracks:
+        msg = "🔥 Hozircha top musiqalar ro‘yxati bo‘sh. Birinchi bo‘lib musiqa yuklab oling!"
+        if isinstance(target, CallbackQuery):
+            await target.message.answer(msg)
+            await target.answer()
+        else:
+            await target.answer(msg)
+        return
+
+    buttons = []
+    for idx, (vid, title, uploader, duration, cnt) in enumerate(tracks, 1):
+        TRACK_CACHE[vid] = (title, uploader, duration)
+        dur_str = format_duration(duration)
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{idx}. {title[:38]} ({dur_str}) • {cnt}x",
+                    callback_data=f"dl:{vid}",
+                )
+            ]
+        )
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
+    text = "🔥 <b>Eng ko‘p yuklangan musiqalar:</b>"
+    if isinstance(target, CallbackQuery):
+        await target.message.answer(text, reply_markup=kb)
+        await target.answer()
+    else:
+        await target.answer(text, reply_markup=kb)
+
+
+async def send_favorites(target: Message | CallbackQuery, user_id: int) -> None:
+    favs = await get_favorites(user_id, 10)
+    if not favs:
+        msg = "❤️ Sevimlilar ro‘yxatingiz bo‘sh. Musiqa yuklaganingizdan so‘ng ❤️ tugmasini bosing!"
+        if isinstance(target, CallbackQuery):
+            await target.message.answer(msg)
+            await target.answer()
+        else:
+            await target.answer(msg)
+        return
+
+    buttons = []
+    for idx, (vid, title, uploader, duration) in enumerate(favs, 1):
+        TRACK_CACHE[vid] = (title, uploader, duration)
+        dur_str = format_duration(duration)
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{idx}. {title[:42]} ({dur_str})",
+                    callback_data=f"dl:{vid}",
+                )
+            ]
+        )
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
+    text = "❤️ <b>Sizning sevimli musiqalaringiz:</b>"
+    if isinstance(target, CallbackQuery):
+        await target.message.answer(text, reply_markup=kb)
+        await target.answer()
+    else:
+        await target.answer(text, reply_markup=kb)
+
+
+async def send_stats(target: Message | CallbackQuery, user_id: int) -> None:
+    total_users, total_dl, user_dl = await get_stats(user_id)
+    text = (
+        "📊 <b>Bot statistikasi:</b>\n\n"
+        f"👥 Jami foydalanuvchilar: <b>{total_users}</b>\n"
+        f"🎵 Jami yuklangan musiqalar: <b>{total_dl}</b>\n"
+        f"🎧 Siz yuklagan musiqalar: <b>{user_dl}</b>"
+    )
+    if isinstance(target, CallbackQuery):
+        await target.message.answer(text)
+        await target.answer()
+    else:
+        await target.answer(text)
+
+
+@router.callback_query(F.data.startswith("menu:"))
+async def handle_menu_callback(callback: CallbackQuery) -> None:
+    action = callback.data.split(":", 1)[1]
+    if action == "top":
+        await send_top_tracks(callback)
+    elif action == "favs":
+        await send_favorites(callback, callback.from_user.id)
+    elif action == "stats":
+        await send_stats(callback, callback.from_user.id)
+    elif action == "help":
+        await cmd_help(callback.message)
+        await callback.answer()
+
+
+@router.message(F.text & ~F.text.startswith("/"))
+async def handle_search(message: Message) -> None:
+    query = message.text.strip()
+    if len(query) < 2:
+        await message.answer("🔍 Iltimos, kamida 2 ta belgi kiriting.")
+        return
+
+    status_msg = await message.answer(f"🔎 <b>Qidirilmoqda:</b> <i>{query}</i>...")
+    try:
+        results = await search_tracks(query)
+    except Exception as e:
+        logger.exception("Search error: %s", e)
+        await status_msg.edit_text("❌ Qidirishda xatolik yuz berdi. Birozdan so‘ng qayta urinib ko‘ring.")
+        return
+
+    if not results:
+        await status_msg.edit_text("😔 Afsuski, bu so‘rov bo‘yicha musiqa topilmadi.")
+        return
+
+    buttons = []
+    for idx, track in enumerate(results, 1):
+        TRACK_CACHE[track.video_id] = (track.title, track.uploader, track.duration)
+        dur_str = format_duration(track.duration)
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{idx}. {track.title[:40]} ({dur_str})",
+                    callback_data=f"dl:{track.video_id}",
+                )
+            ]
+        )
+
+    kb = InlineKeyboardMarkup(inline_keyboard=buttons)
+    await status_msg.edit_text(
+        f"🎶 <b>Natijalar:</b> <i>{query}</i>\nKerakli musiqani tanlang:",
+        reply_markup=kb,
+    )
+
+
+@router.callback_query(F.data.startswith("dl:"))
+async def handle_download(callback: CallbackQuery) -> None:
+    video_id = callback.data.split(":", 1)[1]
+    await callback.answer("⏳ Yuklanmoqda...")
+    status_msg = await callback.message.answer("⏬ <b>Musiqa yuklanmoqda, biroz kuting...</b>")
+
+    try:
+        mp3_path, track = await download_track(video_id)
+        if not mp3_path.exists():
+            await status_msg.edit_text("❌ Faylni yuklab bo‘lmadi.")
+            return
+
+        TRACK_CACHE[video_id] = (track.title, track.uploader, track.duration)
+        await log_download(
+            callback.from_user.id,
+            track.video_id,
+            track.title,
+            track.uploader,
+            track.duration,
+        )
+
+        audio_file = FSInputFile(mp3_path)
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="❤️ Sevimlilarga qo‘shish",
+                        callback_data=f"fav:{track.video_id}",
+                    )
+                ]
+            ]
+        )
+        await callback.message.answer_audio(
+            audio=audio_file,
+            title=track.title,
+            performer=track.uploader,
+            duration=track.duration,
+            caption=f"🎵 <b>{track.title}</b>\n👤 {track.uploader}",
+            reply_markup=kb,
+        )
+        await status_msg.delete()
+
+        # Clean up downloaded file to save disk space
+        try:
+            mp3_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
+    except Exception as e:
+        logger.exception("Download error: %s", e)
+        await status_msg.edit_text("❌ Yuklashda xatolik yuz berdi. Boshqa natijani tanlab ko‘ring.")
+
+
+@router.callback_query(F.data.startswith("fav:"))
+async def handle_favorite(callback: CallbackQuery) -> None:
+    video_id = callback.data.split(":", 1)[1]
+    title, uploader, duration = TRACK_CACHE.get(
+        video_id, ("Unknown Track", "Unknown", 0)
+    )
+    added = await toggle_favorite(
+        callback.from_user.id, video_id, title, uploader, duration
+    )
+    if added:
+        await callback.answer("❤️ Sevimlilarga qo‘shildi!", show_alert=False)
+    else:
+        await callback.answer("💔 Sevimlilardan olib tashlandi.", show_alert=False)
+
+
+async def main() -> None:
+    if not BOT_TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN environment variable is not set!")
+
+    import ssl
+    import aiogram.client.bot as _bot_mod
+    from aiogram.client.session.aiohttp import AiohttpSession
+
+    _bot_mod.validate_token = lambda _t: None
+    ssl_ctx = ssl.create_default_context(cafile="/etc/ssl/certs/ca-certificates.crt")
+    session = AiohttpSession()
+    session._connector_init["ssl"] = ssl_ctx
+
+    await init_db()
+    bot = Bot(
+        token=BOT_TOKEN,
+        session=session,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher()
+    dp.include_router(router)
+
+    me = await bot.get_me()
+    logger.info("Bot started as @%s (%s)", me.username, me.full_name)
+    await dp.start_polling(bot)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
