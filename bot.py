@@ -72,8 +72,12 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text="✍️ Qo‘shiq matni", callback_data="menu:lyrics"),
             ],
             [
+                InlineKeyboardButton(text="💱 Valyuta kursi", callback_data="quick:kurs"),
+                InlineKeyboardButton(text="🌦 Ob-havo (Toshkent)", callback_data="quick:weather"),
+            ],
+            [
+                InlineKeyboardButton(text="🎮 O‘yin (/game)", callback_data="quick:game"),
                 InlineKeyboardButton(text="📊 Statistika", callback_data="menu:stats"),
-                InlineKeyboardButton(text="ℹ️ Yordam", callback_data="menu:help"),
             ],
         ]
     )

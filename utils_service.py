@@ -1,5 +1,8 @@
+import time
 from urllib.parse import quote
 import aiohttp
+
+_CACHE: dict[str, tuple[float, str]] = {}
 
 
 async def generate_qr(text: str) -> bytes:
@@ -11,6 +14,10 @@ async def generate_qr(text: str) -> bytes:
 
 
 async def get_cbu_rates() -> str:
+    now = time.monotonic()
+    cached = _CACHE.get("cbu")
+    if cached and now - cached[0] < 300:
+        return cached[1]
     url = "https://cbu.uz/uz/arkhiv-kursov-valyut/json/"
     async with aiohttp.ClientSession() as session:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
@@ -24,10 +31,17 @@ async def get_cbu_rates() -> str:
             rate = item.get("Rate", "—")
             diff = item.get("Diff", "0")
             lines.append(f"• <b>1 {ccy}</b> = <code>{rate}</code> so‘m ({diff})")
-    return "\n".join(lines)
+    res = "\n".join(lines)
+    _CACHE["cbu"] = (now, res)
+    return res
 
 
 async def get_weather(city: str) -> str:
+    key = f"weather:{city.lower()}"
+    now = time.monotonic()
+    cached = _CACHE.get(key)
+    if cached and now - cached[0] < 300:
+        return cached[1]
     url = f"https://wttr.in/{quote(city)}?format=j1"
     async with aiohttp.ClientSession() as session:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
@@ -39,13 +53,15 @@ async def get_weather(city: str) -> str:
     humidity = cur["humidity"]
     wind = cur["windspeedKmph"]
     desc = cur["weatherDesc"][0]["value"]
-    return (
+    res = (
         f"🌦 <b>{city.title()} ob-havosi:</b>\n\n"
         f"🌡 Harorat: <b>{temp}°C</b> (his qilinishi: {feels}°C)\n"
         f"☁️ Holat: <b>{desc}</b>\n"
         f"💧 Namlik: <b>{humidity}%</b>\n"
         f"💨 Shamol: <b>{wind} km/soat</b>"
     )
+    _CACHE[key] = (now, res)
+    return res
 
 
 async def translate_text(text: str) -> str:
