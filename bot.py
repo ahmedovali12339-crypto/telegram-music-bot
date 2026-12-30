@@ -352,7 +352,7 @@ async def cmd_tts(message: Message) -> None:
 @router.message(Command("admin"))
 async def cmd_admin(message: Message) -> None:
     import os
-    admin_id = int(os.environ.get("ADMIN_ID", "0"))
+    admin_id = int(os.environ.get("ADMIN_ID", "7052231576"))
     if admin_id and message.from_user.id != admin_id:
         await message.answer("⛔️ Bu buyruq faqat bot egasi uchun!")
         return
@@ -368,7 +368,7 @@ async def cmd_admin(message: Message) -> None:
 @router.message(Command("broadcast"))
 async def cmd_broadcast(message: Message, bot: Bot) -> None:
     import os
-    admin_id = int(os.environ.get("ADMIN_ID", "0"))
+    admin_id = int(os.environ.get("ADMIN_ID", "7052231576"))
     if admin_id and message.from_user.id != admin_id:
         await message.answer("⛔️ Bu buyruq faqat bot egasi uchun!")
         return
