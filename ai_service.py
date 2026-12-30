@@ -21,8 +21,10 @@ async def translate_to_english(text: str) -> str:
 
 
 async def generate_image(prompt: str) -> bytes:
+    import random
     en_prompt = await translate_to_english(prompt)
-    url = f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?nologo=true&width=1024&height=1024"
+    seed = random.randint(1, 9999999)
+    url = f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?nologo=true&width=1024&height=1024&seed={seed}"
     async with aiohttp.ClientSession() as session:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as resp:
             resp.raise_for_status()
