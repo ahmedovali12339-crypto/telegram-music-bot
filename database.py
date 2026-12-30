@@ -140,3 +140,10 @@ async def get_stats(user_id: int) -> tuple[int, int, int]:
         )
         user_downloads = (await c3.fetchone())[0]
         return total_users, total_downloads, user_downloads
+
+
+async def get_all_user_ids() -> list[int]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cursor = await db.execute("SELECT user_id FROM users")
+        rows = await cursor.fetchall()
+        return [row[0] for row in rows]

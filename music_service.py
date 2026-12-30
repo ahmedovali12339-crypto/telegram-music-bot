@@ -97,3 +97,56 @@ def _download_sync(video_id: str) -> tuple[Path, TrackInfo]:
 
 async def download_track(video_id: str) -> tuple[Path, TrackInfo]:
     return await asyncio.to_thread(_download_sync, video_id)
+
+
+def _download_video_sync(url: str, out_id: str) -> tuple[Path, str]:
+    out_tmpl = str(DOWNLOAD_DIR / f"vid_{out_id}.%(ext)s")
+    ydl_opts = {
+        "format": "best[ext=mp4][filesize<50M]/best[filesize<50M]/best",
+        "outtmpl": out_tmpl,
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        filename = Path(ydl.prepare_filename(info))
+        title = (info.get("title") or "Video")[:80]
+        return filename, title
+
+
+async def download_video(url: str, out_id: str) -> tuple[Path, str]:
+    return await asyncio.to_thread(_download_video_sync, url, out_id)
+
+
+async def apply_audio_effect(video_id: str, effect: str) -> Path:
+    mp3_path, _ = await download_track(video_id)
+    out_path = DOWNLOAD_DIR / f"{video_id}_{effect}.mp3"
+    if effect == "slowed":
+        af = "asetrate=44100*0.85,aresample=44100,aecho=0.8:0.9:1000:0.3"
+    elif effect == "bass":
+        af = "bass=g=10:f=110:w=0.6"
+    else:
+        af = "atempo=1.0"
+
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-y", "-i", str(mp3_path), "-af", af, "-b:a", "192k", str(out_path),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await proc.wait()
+    mp3_path.unlink(missing_ok=True)
+    return out_path
+
+
+async def cut_ringtone(video_id: str) -> Path:
+    mp3_path, _ = await download_track(video_id)
+    out_path = DOWNLOAD_DIR / f"{video_id}_ringtone.mp3"
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-y", "-ss", "00:00:30", "-t", "30", "-i", str(mp3_path), "-b:a", "192k", str(out_path),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await proc.wait()
+    mp3_path.unlink(missing_ok=True)
+    return out_path

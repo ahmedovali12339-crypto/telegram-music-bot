@@ -9,6 +9,9 @@ from aiogram.types import (
     InlineKeyboardButton,
     FSInputFile,
     BufferedInputFile,
+    InlineQuery,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
 )
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
@@ -22,9 +25,23 @@ from database import (
     get_favorites,
     get_top_tracks,
     get_stats,
+    get_all_user_ids,
 )
-from music_service import search_tracks, download_track, format_duration
-from ai_service import generate_image, generate_lyrics, recognize_audio
+from music_service import (
+    search_tracks,
+    download_track,
+    format_duration,
+    download_video,
+    apply_audio_effect,
+    cut_ringtone,
+)
+from ai_service import (
+    generate_image,
+    generate_lyrics,
+    recognize_audio,
+    ask_ai,
+    text_to_speech,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -264,6 +281,90 @@ async def handle_voice_or_audio(message: Message, bot: Bot) -> None:
         await status_msg.edit_text("❌ Ovozni aniqlashda xatolik yuz berdi.")
     finally:
         temp_path.unlink(missing_ok=True)
+
+
+@router.message(Command("ai"))
+async def cmd_ai(message: Message) -> None:
+    q = (message.text or "").replace("/ai", "", 1).strip()
+    if not q:
+        await message.answer("🤖 Savolingizni yozing.\n<i>Masalan:</i> <code>/ai O‘zbekiston poytaxti haqida qisqacha ayt</code>")
+        return
+    status_msg = await message.answer("🤖 <b>O‘ylamoqdaman...</b>")
+    try:
+        ans = await ask_ai(q)
+        await status_msg.edit_text(ans[:4000])
+    except Exception as e:
+        logger.exception("AI error: %s", e)
+        await status_msg.edit_text("❌ AI javob berishda xatolik yuz berdi.")
+
+
+@router.message(Command("tts"))
+async def cmd_tts(message: Message) -> None:
+    text = (message.text or "").replace("/tts", "", 1).strip()
+    if not text:
+        await message.answer("🔊 Ovozga aylantirish uchun matn yozing.\n<i>Masalan:</i> <code>/tts Salom, yaxshimisiz?</code>")
+        return
+    status_msg = await message.answer("🔊 <b>Ovoz tayyorlanmoqda...</b>")
+    out_path = DOWNLOAD_DIR / f"tts_{message.message_id}.mp3"
+    try:
+        await text_to_speech(text, out_path)
+        await message.answer_voice(voice=FSInputFile(out_path), caption="🔊 <b>Matndan ovoz</b>")
+        await status_msg.delete()
+    except Exception as e:
+        logger.exception("TTS error: %s", e)
+        await status_msg.edit_text("❌ Ovoz yaratishda xatolik yuz berdi.")
+    finally:
+        out_path.unlink(missing_ok=True)
+
+
+@router.message(Command("admin"))
+async def cmd_admin(message: Message) -> None:
+    total_users, total_dl, _ = await get_stats(message.from_user.id)
+    await message.answer(
+        f"👑 <b>Admin Panel</b>\n\n"
+        f"👥 Jami foydalanuvchilar: <b>{total_users}</b>\n"
+        f"🎵 Jami yuklashlar: <b>{total_dl}</b>\n\n"
+        f"📢 Hammaga xabar yuborish: <code>/broadcast Xabar matni</code>"
+    )
+
+
+@router.message(Command("broadcast"))
+async def cmd_broadcast(message: Message, bot: Bot) -> None:
+    text = (message.text or "").replace("/broadcast", "", 1).strip()
+    if not text:
+        await message.answer("📢 Foydalanish: <code>/broadcast Xabar matni</code>")
+        return
+    user_ids = await get_all_user_ids()
+    sent = 0
+    for uid in user_ids:
+        try:
+            await bot.send_message(uid, f"📢 <b>E’lon:</b>\n\n{text}")
+            sent += 1
+        except Exception:
+            pass
+    await message.answer(f"✅ Xabar <b>{sent}</b> ta foydalanuvchiga yuborildi.")
+
+
+@router.inline_query()
+async def inline_search(inline_query: InlineQuery) -> None:
+    q = inline_query.query.strip()
+    if len(q) < 2:
+        return
+    tracks = await search_tracks(q, limit=5)
+    results = []
+    for t in tracks:
+        TRACK_CACHE[t.video_id] = (t.title, t.uploader, t.duration)
+        results.append(
+            InlineQueryResultArticle(
+                id=t.video_id,
+                title=t.title,
+                description=f"{t.uploader} • {format_duration(t.duration)}",
+                input_message_content=InputTextMessageContent(
+                    message_text=f"🎵 <b>{t.title}</b>\n👤 {t.uploader}\n🔗 {t.url}"
+                ),
+            )
+        )
+    await inline_query.answer(results, cache_time=30)
 
 
 @router.message(F.text & ~F.text.startswith("/"))
