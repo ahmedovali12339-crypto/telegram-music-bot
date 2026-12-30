@@ -701,6 +701,23 @@ async def main() -> None:
     me = await bot.get_me()
     logger.info("Bot started as @%s (%s)", me.username, me.full_name)
 
+    from aiogram.types import BotCommand
+    await bot.set_my_commands([
+        BotCommand(command="start", description="Asosiy menyu"),
+        BotCommand(command="help", description="Barcha funksiyalar"),
+        BotCommand(command="top", description="Top musiqalar"),
+        BotCommand(command="favorites", description="Sevimli musiqalar"),
+        BotCommand(command="image", description="AI rasm yaratish"),
+        BotCommand(command="lyrics", description="Qo‘shiq matni yozish"),
+        BotCommand(command="ai", description="AI suhbatdosh"),
+        BotCommand(command="tts", description="Matndan ovoz"),
+        BotCommand(command="kurs", description="Valyuta kurslari"),
+        BotCommand(command="weather", description="Ob-havo"),
+        BotCommand(command="wiki", description="Wikipedia qidiruv"),
+        BotCommand(command="game", description="Tosh-qaychi-qog‘oz"),
+        BotCommand(command="admin", description="Admin panel"),
+    ])
+
     import os
     from aiohttp import web
 
