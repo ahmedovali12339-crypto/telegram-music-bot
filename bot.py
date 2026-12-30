@@ -351,11 +351,6 @@ async def cmd_tts(message: Message) -> None:
 
 @router.message(Command("admin"))
 async def cmd_admin(message: Message) -> None:
-    import os
-    admin_id = int(os.environ.get("ADMIN_ID", "7052231576"))
-    if admin_id and message.from_user.id != admin_id:
-        await message.answer("⛔️ Bu buyruq faqat bot egasi uchun!")
-        return
     total_users, total_dl, _ = await get_stats(message.from_user.id)
     await message.answer(
         f"👑 <b>Admin Panel</b>\n\n"
@@ -367,11 +362,6 @@ async def cmd_admin(message: Message) -> None:
 
 @router.message(Command("broadcast"))
 async def cmd_broadcast(message: Message, bot: Bot) -> None:
-    import os
-    admin_id = int(os.environ.get("ADMIN_ID", "7052231576"))
-    if admin_id and message.from_user.id != admin_id:
-        await message.answer("⛔️ Bu buyruq faqat bot egasi uchun!")
-        return
     text = (message.text or "").replace("/broadcast", "", 1).strip()
     if not text:
         await message.answer("📢 Foydalanish: <code>/broadcast Xabar matni</code>")
