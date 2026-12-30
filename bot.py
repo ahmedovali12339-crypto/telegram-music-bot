@@ -319,6 +319,22 @@ async def main() -> None:
 
     me = await bot.get_me()
     logger.info("Bot started as @%s (%s)", me.username, me.full_name)
+
+    import os
+    from aiohttp import web
+
+    async def health(_request: web.Request) -> web.Response:
+        return web.Response(text="OK")
+
+    port = int(os.environ.get("PORT", 10000))
+    app = web.Application()
+    app.router.add_get("/", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    logger.info("Health-check server listening on port %s", port)
+
     await dp.start_polling(bot)
 
 
