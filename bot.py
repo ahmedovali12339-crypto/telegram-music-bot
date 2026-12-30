@@ -273,6 +273,19 @@ async def handle_search(message: Message) -> None:
         await message.answer("🔍 Iltimos, kamida 2 ta belgi kiriting.")
         return
 
+    lower_q = query.lower()
+    if any(w in lower_q for w in ("rasm", "surat", "chiz", "chqb ber", "chizib")):
+        status_msg = await message.answer("🎨 <b>Rasm yaratilmoqda, biroz kuting...</b>")
+        try:
+            img_bytes = await generate_image(query)
+            photo = BufferedInputFile(img_bytes, filename="generated.png")
+            await message.answer_photo(photo=photo, caption=f"🎨 <b>So‘rov:</b> <i>{query}</i>")
+            await status_msg.delete()
+        except Exception as e:
+            logger.exception("Image generation error: %s", e)
+            await status_msg.edit_text("❌ Rasm yaratishda xatolik yuz berdi. Qayta urinib ko‘ring.")
+        return
+
     status_msg = await message.answer(f"🔎 <b>Qidirilmoqda:</b> <i>{query}</i>...")
     try:
         results = await search_tracks(query)

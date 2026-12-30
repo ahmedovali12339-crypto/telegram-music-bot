@@ -4,8 +4,25 @@ import aiohttp
 from shazamio import Shazam
 
 
+async def translate_to_english(text: str) -> str:
+    prompt = (
+        "Translate the following image description to concise, vivid English for an AI image generator. "
+        "Return ONLY the English translation, nothing else: "
+        f"{text}"
+    )
+    url = f"https://text.pollinations.ai/{quote(prompt)}"
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as resp:
+            if resp.status == 200:
+                translated = (await resp.text()).strip()
+                if translated:
+                    return translated
+    return text
+
+
 async def generate_image(prompt: str) -> bytes:
-    url = f"https://image.pollinations.ai/prompt/{quote(prompt)}?nologo=true&width=1024&height=1024"
+    en_prompt = await translate_to_english(prompt)
+    url = f"https://image.pollinations.ai/prompt/{quote(en_prompt)}?nologo=true&width=1024&height=1024"
     async with aiohttp.ClientSession() as session:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as resp:
             resp.raise_for_status()
