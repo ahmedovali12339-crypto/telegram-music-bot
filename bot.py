@@ -47,6 +47,8 @@ from utils_service import (
     get_cbu_rates,
     get_weather,
     translate_text,
+    wiki_summary,
+    extract_yt_id,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -421,6 +423,97 @@ async def cmd_translate(message: Message) -> None:
     except Exception as e:
         logger.exception("Translate error: %s", e)
         await message.answer("❌ Tarjima qilishda xatolik yuz berdi.")
+
+
+@router.message(Command("wiki"))
+async def cmd_wiki(message: Message) -> None:
+    topic = (message.text or "").replace("/wiki", "", 1).strip()
+    if not topic:
+        await message.answer("🧠 Mavzu yozing.\n<i>Masalan:</i> <code>/wiki Samarqand</code>")
+        return
+    try:
+        res = await wiki_summary(topic)
+        if not res:
+            await message.answer("😔 Wikipedia’da bu mavzu bo‘yicha ma’lumot topilmadi.")
+            return
+        await message.answer(res)
+    except Exception as e:
+        logger.exception("Wiki error: %s", e)
+        await message.answer("❌ Wikipedia’dan ma’lumot olishda xatolik yuz berdi.")
+
+
+@router.message(Command("remind"))
+async def cmd_remind(message: Message, bot: Bot) -> None:
+    args = (message.text or "").replace("/remind", "", 1).strip().split(maxsplit=1)
+    if len(args) < 2:
+        await message.answer("⏱ Foydalanish: <code>/remind 5m Choy ichish</code>\n(<code>s</code> = soniya, <code>m</code> = daqiqa, <code>h</code> = soat)")
+        return
+    time_str, note = args[0].lower(), args[1]
+    unit = time_str[-1]
+    try:
+        val = int(time_str[:-1])
+        mult = {"s": 1, "m": 60, "h": 3600}[unit]
+        seconds = val * mult
+        if seconds <= 0 or seconds > 86400:
+            raise ValueError
+    except Exception:
+        await message.answer("❌ Vaqtni to‘g‘ri kiriting: <code>10s</code>, <code>5m</code> yoki <code>1h</code>.")
+        return
+
+    await message.answer(f"⏱ Eslatma o‘rnatildi! <b>{time_str}</b> dan keyin eslataman: <i>{note}</i>")
+
+    async def _timer() -> None:
+        await asyncio.sleep(seconds)
+        await bot.send_message(message.chat.id, f"🔔 <b>Eslatma:</b> {note}")
+
+    asyncio.create_task(_timer())
+
+
+@router.message(Command("thumb"))
+async def cmd_thumb(message: Message) -> None:
+    url = (message.text or "").replace("/thumb", "", 1).strip()
+    vid = extract_yt_id(url)
+    if not vid:
+        await message.answer("📸 YouTube havola yuboring.\n<i>Masalan:</i> <code>/thumb https://youtu.be/...</code>")
+        return
+    thumb_url = f"https://img.youtube.com/vi/{vid}/maxresdefault.jpg"
+    await message.answer_photo(photo=thumb_url, caption="📸 <b>YouTube HD Muqova</b>")
+
+
+@router.message(Command("game"))
+async def cmd_game(message: Message) -> None:
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🪨 Tosh", callback_data="rps:tosh"),
+                InlineKeyboardButton(text="✂️ Qaychi", callback_data="rps:qaychi"),
+                InlineKeyboardButton(text="📄 Qog‘oz", callback_data="rps:qogoz"),
+            ]
+        ]
+    )
+    await message.answer("🎮 <b>Tosh, Qaychi, Qog‘oz!</b> Tanlang:", reply_markup=kb)
+
+
+@router.callback_query(F.data.startswith("rps:"))
+async def handle_rps(callback: CallbackQuery) -> None:
+    import random
+    user_choice = callback.data.split(":", 1)[1]
+    choices = {"tosh": "🪨 Tosh", "qaychi": "✂️ Qaychi", "qogoz": "📄 Qog‘oz"}
+    bot_choice = random.choice(list(choices.keys()))
+    if user_choice == bot_choice:
+        res = "🤝 Durrang!"
+    elif (
+        (user_choice == "tosh" and bot_choice == "qaychi")
+        or (user_choice == "qaychi" and bot_choice == "qogoz")
+        or (user_choice == "qogoz" and bot_choice == "tosh")
+    ):
+        res = "🎉 Siz yutdingiz!"
+    else:
+        res = "🤖 Men yutdim!"
+    await callback.message.edit_text(
+        f"Siz: {choices[user_choice]}\nMen: {choices[bot_choice]}\n\n<b>{res}</b>"
+    )
+    await callback.answer()
 
 
 @router.message(F.text & ~F.text.startswith("/"))

@@ -59,3 +59,28 @@ async def translate_text(text: str) -> str:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as resp:
             resp.raise_for_status()
             return (await resp.text()).strip()
+
+
+async def wiki_summary(topic: str) -> str:
+    url = f"https://uz.wikipedia.org/api/rest_v1/page/summary/{quote(topic.replace(' ', '_'))}"
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
+            if resp.status == 404:
+                return ""
+            resp.raise_for_status()
+            data = await resp.json()
+    title = data.get("title", topic)
+    extract = data.get("extract", "")
+    page_url = data.get("content_urls", {}).get("desktop", {}).get("page", "")
+    if not extract:
+        return ""
+    res = f"🧠 <b>{title}</b>\n\n{extract[:1500]}"
+    if page_url:
+        res += f"\n\n🔗 <a href='{page_url}'>Batafsil o‘qish</a>"
+    return res
+
+
+def extract_yt_id(url: str) -> str | None:
+    import re
+    m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", url)
+    return m.group(1) if m else None
