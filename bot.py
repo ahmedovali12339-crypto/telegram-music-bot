@@ -42,6 +42,12 @@ from ai_service import (
     ask_ai,
     text_to_speech,
 )
+from utils_service import (
+    generate_qr,
+    get_cbu_rates,
+    get_weather,
+    translate_text,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -365,6 +371,56 @@ async def inline_search(inline_query: InlineQuery) -> None:
             )
         )
     await inline_query.answer(results, cache_time=30)
+
+
+@router.message(Command("qr"))
+async def cmd_qr(message: Message) -> None:
+    text = (message.text or "").replace("/qr", "", 1).strip()
+    if not text:
+        await message.answer("📱 QR-kod uchun matn yoki havola yozing.\n<i>Masalan:</i> <code>/qr https://t.me/myneeewmusic_bot</code>")
+        return
+    try:
+        qr_bytes = await generate_qr(text)
+        photo = BufferedInputFile(qr_bytes, filename="qr.png")
+        await message.answer_photo(photo=photo, caption=f"📱 <b>QR-kod:</b> <code>{text[:100]}</code>")
+    except Exception as e:
+        logger.exception("QR error: %s", e)
+        await message.answer("❌ QR-kod yaratishda xatolik yuz berdi.")
+
+
+@router.message(Command("kurs"))
+async def cmd_kurs(message: Message) -> None:
+    try:
+        rates = await get_cbu_rates()
+        await message.answer(rates)
+    except Exception as e:
+        logger.exception("CBU rates error: %s", e)
+        await message.answer("❌ Valyuta kursini olishda xatolik yuz berdi.")
+
+
+@router.message(Command("weather"))
+async def cmd_weather(message: Message) -> None:
+    city = (message.text or "").replace("/weather", "", 1).strip() or "Tashkent"
+    try:
+        info = await get_weather(city)
+        await message.answer(info)
+    except Exception as e:
+        logger.exception("Weather error: %s", e)
+        await message.answer("❌ Ob-havo ma’lumotini olishda xatolik yuz berdi.")
+
+
+@router.message(Command("translate"))
+async def cmd_translate(message: Message) -> None:
+    text = (message.text or "").replace("/translate", "", 1).strip()
+    if not text:
+        await message.answer("🌐 Tarjima uchun matn yozing.\n<i>Masalan:</i> <code>/translate Hello, how are you?</code>")
+        return
+    try:
+        translated = await translate_text(text)
+        await message.answer(f"🌐 <b>Tarjima:</b>\n\n{translated}")
+    except Exception as e:
+        logger.exception("Translate error: %s", e)
+        await message.answer("❌ Tarjima qilishda xatolik yuz berdi.")
 
 
 @router.message(F.text & ~F.text.startswith("/"))
