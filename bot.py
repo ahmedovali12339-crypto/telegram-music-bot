@@ -8,11 +8,12 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     FSInputFile,
+    BufferedInputFile,
 )
 from aiogram.enums import ParseMode
 from aiogram.client.default import DefaultBotProperties
 
-from config import BOT_TOKEN
+from config import BOT_TOKEN, DOWNLOAD_DIR
 from database import (
     init_db,
     upsert_user,
@@ -23,6 +24,7 @@ from database import (
     get_stats,
 )
 from music_service import search_tracks, download_track, format_duration
+from ai_service import generate_image, generate_lyrics, recognize_audio
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -39,6 +41,10 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton(text="🔥 Top Musiqalar", callback_data="menu:top"),
                 InlineKeyboardButton(text="❤️ Sevimlilar", callback_data="menu:favs"),
+            ],
+            [
+                InlineKeyboardButton(text="🎨 Rasm yaratish", callback_data="menu:image"),
+                InlineKeyboardButton(text="✍️ Qo‘shiq matni", callback_data="menu:lyrics"),
             ],
             [
                 InlineKeyboardButton(text="📊 Statistika", callback_data="menu:stats"),
@@ -183,9 +189,81 @@ async def handle_menu_callback(callback: CallbackQuery) -> None:
         await send_favorites(callback, callback.from_user.id)
     elif action == "stats":
         await send_stats(callback, callback.from_user.id)
+    elif action == "image":
+        await callback.message.answer(
+            "🎨 <b>Rasm yaratish uchun:</b>\n<code>/image</code> dan keyin tavsif yozing.\n"
+            "<i>Masalan:</i> <code>/image neon cyberpunk city at night</code>"
+        )
+        await callback.answer()
+    elif action == "lyrics":
+        await callback.message.answer(
+            "✍️ <b>Qo‘shiq matni yozish uchun:</b>\n<code>/lyrics</code> dan keyin mavzu yozing.\n"
+            "<i>Masalan:</i> <code>/lyrics sevgi va yomg‘ir haqida</code>"
+        )
+        await callback.answer()
     elif action == "help":
         await cmd_help(callback.message)
         await callback.answer()
+
+
+@router.message(Command("image"))
+async def cmd_image(message: Message) -> None:
+    prompt = (message.text or "").replace("/image", "", 1).strip()
+    if not prompt:
+        await message.answer("🎨 Iltimos, rasm tavsifini yozing.\n<i>Masalan:</i> <code>/image futuristic space car</code>")
+        return
+    status_msg = await message.answer("🎨 <b>Rasm yaratilmoqda, biroz kuting...</b>")
+    try:
+        img_bytes = await generate_image(prompt)
+        photo = BufferedInputFile(img_bytes, filename="generated.png")
+        await message.answer_photo(photo=photo, caption=f"🎨 <b>Prompt:</b> <i>{prompt}</i>")
+        await status_msg.delete()
+    except Exception as e:
+        logger.exception("Image generation error: %s", e)
+        await status_msg.edit_text("❌ Rasm yaratishda xatolik yuz berdi. Qayta urinib ko‘ring.")
+
+
+@router.message(Command("lyrics"))
+async def cmd_lyrics(message: Message) -> None:
+    topic = (message.text or "").replace("/lyrics", "", 1).strip()
+    if not topic:
+        await message.answer("✍️ Iltimos, qo‘shiq mavzusini yozing.\n<i>Masalan:</i> <code>/lyrics bahor va do‘stlik haqida</code>")
+        return
+    status_msg = await message.answer("✍️ <b>Qo‘shiq matni yozilmoqda...</b>")
+    try:
+        lyrics = await generate_lyrics(topic)
+        await status_msg.edit_text(f"🎵 <b>Mavzu:</b> <i>{topic}</i>\n\n{lyrics[:3800]}")
+    except Exception as e:
+        logger.exception("Lyrics generation error: %s", e)
+        await status_msg.edit_text("❌ Matn yozishda xatolik yuz berdi. Qayta urinib ko‘ring.")
+
+
+@router.message(F.voice | F.audio)
+async def handle_voice_or_audio(message: Message, bot: Bot) -> None:
+    media = message.voice or message.audio
+    if not media:
+        return
+    status_msg = await message.answer("🎙 <b>Ovoz tahlil qilinmoqda (Shazam)...</b>")
+    temp_path = DOWNLOAD_DIR / f"rec_{media.file_unique_id}.ogg"
+    try:
+        await bot.download(media, destination=temp_path)
+        result = await recognize_audio(temp_path)
+        if not result:
+            await status_msg.edit_text("😔 Afsuski, bu ovozdan qo‘shiqni aniqlab bo‘lmadi.")
+            return
+        title = result["title"]
+        artist = result["artist"]
+        await status_msg.edit_text(
+            f"🎵 <b>Topildi!</b>\n\n"
+            f"🎶 <b>Nomi:</b> {title}\n"
+            f"👤 <b>Ijrochi:</b> {artist}\n\n"
+            f"💡 <i>Yuklab olish uchun shu nomni menga yozib yuboring!</i>"
+        )
+    except Exception as e:
+        logger.exception("Recognition error: %s", e)
+        await status_msg.edit_text("❌ Ovozni aniqlashda xatolik yuz berdi.")
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 @router.message(F.text & ~F.text.startswith("/"))
