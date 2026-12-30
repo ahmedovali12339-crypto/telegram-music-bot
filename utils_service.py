@@ -3,14 +3,23 @@ from urllib.parse import quote
 import aiohttp
 
 _CACHE: dict[str, tuple[float, str]] = {}
+_SESSION: aiohttp.ClientSession | None = None
+
+
+def _get_session() -> aiohttp.ClientSession:
+    global _SESSION
+    if _SESSION is None or _SESSION.closed:
+        connector = aiohttp.TCPConnector(limit=50, ttl_dns_cache=300)
+        _SESSION = aiohttp.ClientSession(connector=connector)
+    return _SESSION
 
 
 async def generate_qr(text: str) -> bytes:
     url = f"https://api.qrserver.com/v1/create-qr-code/?size=512x512&data={quote(text)}"
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
-            resp.raise_for_status()
-            return await resp.read()
+    session = _get_session()
+    async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+        resp.raise_for_status()
+        return await resp.read()
 
 
 async def get_cbu_rates() -> str:
